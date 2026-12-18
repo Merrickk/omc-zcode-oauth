@@ -233,10 +233,16 @@
 
 <header>
   <div class="title-group">
-    <h1>活动领取 <span style="font-size:12px;opacity:0.75;font-weight:normal;color:#58a6ff;">v0.4.18</span></h1>
-    <span class="badge" title="后台每隔 30 分钟自动为所有账号上报心跳并巡检领取">后台 30m 自动巡检中</span>
+    <h1>活动领取 <span style="font-size:12px;opacity:0.75;font-weight:normal;color:#58a6ff;">v0.4.19</span></h1>
+    <span class="badge" title="后台定时自动为所有账号上报心跳并领取奖励">后台 30m 自动巡检中</span>
   </div>
   <div class="actions">
+    <button id="btn-auto-toggle">
+      自动领取：关
+    </button>
+    <button id="btn-auto-all">
+      自动领取全部
+    </button>
     <button id="btn-refresh-all" class="primary">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>
       刷新资格
@@ -263,6 +269,8 @@
 (function() {
   "use strict";
   const CLAIM_API = "/v0/management/plugins/omc-zcode-oauth/claim";
+  // Fallback campaign shown only when the vendor preview returns no plan yet
+  // (for example a weekend marketing banner that the preview endpoint lags on).
   const DEFAULT_CAMPAIGN_PLAN = {
     plan_id: "zcode-v3-start-plan-wk-1120",
     name: "ZCODE WEEKEND BUILD",
@@ -440,9 +448,9 @@
         const grants = (Array.isArray(curPlan.grants) && curPlan.grants.length) ? curPlan.grants.join(" · ") : (curPlan.description || "");
         pdesc.textContent = grants || "可领取活动套餐";
       } else {
-        pname.className = "plan-name none";
-        pname.textContent = "暂无可领活动";
-        pdesc.textContent = "当前官方活动接口未下发待领套餐";
+        pname.className = "plan-name claimable";
+        pname.textContent = DEFAULT_CAMPAIGN_PLAN.name;
+        pdesc.textContent = DEFAULT_CAMPAIGN_PLAN.description + "（可尝试领取）";
       }
       pinfo.appendChild(pname);
       pinfo.appendChild(pdesc);
@@ -453,20 +461,16 @@
       if (activePlan || acc.claimed) {
         const tag = document.createElement("span");
         tag.className = "claimed-tag";
-        tag.textContent = "已生效";
+        tag.textContent = "已领取";
         acts.appendChild(tag);
-      } else if (curPlan) {
+      } else {
         const btn = document.createElement("button");
         btn.className = "primary";
         btn.textContent = acc.busy ? "领取中…" : "领取";
         btn.disabled = acc.busy;
-        btn.onclick = () => claimAccount(acc, curPlan.plan_id);
+        const targetPid = curPlan ? curPlan.plan_id : DEFAULT_CAMPAIGN_PLAN.plan_id;
+        btn.onclick = () => claimAccount(acc, targetPid);
         acts.appendChild(btn);
-      } else {
-        const none = document.createElement("span");
-        none.className = "account-file";
-        none.textContent = "-";
-        acts.appendChild(none);
       }
 
       row.appendChild(info);
@@ -582,6 +586,99 @@
     }
   }
 
+  // Browser-side claim: mints the Aliyun captcha token in this page (traceless
+  // first, slider fallback) and submits it to the authenticated claim route.
+  // This works even when the CPA host itself has no Chromium/node solver.
+  async function claimWithBrowserCaptcha(acc, planId) {
+    if (!captchaCfg) captchaCfg = await apiCall("GET", `${CLAIM_API}/captcha-config`);
+    const param = await getBrowserCaptcha(captchaCfg);
+    return apiCall("POST", `${CLAIM_API}/claim`, {
+      auth: acc.name,
+      plan_id: planId,
+      captcha_param: param,
+      captcha_region: (captchaCfg && captchaCfg.region) || "cn"
+    });
+  }
+
+  async function autoClaimAll() {
+    const btn = document.getElementById("btn-auto-all");
+    btn.disabled = true;
+    showStatus("正在为所有账号自动领取奖励…", "info");
+    let okCount = 0;
+    try {
+      for (const acc of accounts) {
+        if (acc.claimed) continue;
+        acc.busy = true;
+        acc.error = "";
+        acc.msg = "自动领取中…";
+        renderList();
+        try {
+          const curPlan = (Array.isArray(acc.plans) && acc.plans.length > 0) ? acc.plans[0] : null;
+          const planId = curPlan ? curPlan.plan_id : DEFAULT_CAMPAIGN_PLAN.plan_id;
+          let res = null;
+          try {
+            res = await claimWithBrowserCaptcha(acc, planId);
+          } catch (browserErr) {
+            // Fall back to the in-process solver route when the browser
+            // captcha widget cannot run (for example a restricted webview).
+            res = await apiCall("POST", `${CLAIM_API}/auto`, { auth: acc.name, plan_id: planId, activate: true });
+          }
+          if (res && (res.claimed || res.code === "0")) {
+            acc.claimed = true;
+            acc.msg = "自动领取成功！";
+            okCount++;
+          } else if (res && res.skipped) {
+            acc.msg = res.message || "暂无可领套餐";
+          } else {
+            const msg = (res && (res.message || res.msg)) || "自动领取未成功";
+            if (msg.includes("已经领取") || (res && (res.code === "1003" || res.code === 1003))) {
+              acc.claimed = true;
+              acc.msg = "已领取过该套餐（已生效）";
+            } else {
+              acc.error = msg;
+            }
+          }
+        } catch(e) {
+          acc.error = "自动领取失败: " + (e.message || e);
+        } finally {
+          acc.busy = false;
+          renderList();
+        }
+      }
+      showStatus(`自动领取完成，成功 ${okCount} 个账号。`, "ok", 5000);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Periodic browser auto-claim while this page stays open. The CPA host's
+  // background daemon covers closed-page operation when its solver is present.
+  const AUTO_KEY = "omcZcodeAutoClaim";
+  let autoTimer = null;
+  function setAutoLoop(on) {
+    try { localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch(_) {}
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    const label = document.getElementById("btn-auto-toggle");
+    if (label) label.textContent = on ? "自动领取：开" : "自动领取：关";
+    if (on) {
+      autoTimer = setInterval(() => {
+        if (accounts.some(a => !a.claimed && !a.busy)) autoClaimAll();
+      }, 10 * 60 * 1000);
+    }
+  }
+  function initAutoToggle() {
+    let on = false;
+    try { on = localStorage.getItem(AUTO_KEY) === "1"; } catch(_) {}
+    setAutoLoop(on);
+    const btn = document.getElementById("btn-auto-toggle");
+    if (btn) btn.addEventListener("click", () => {
+      const now = btn.textContent.indexOf("开") === -1;
+      setAutoLoop(now);
+      if (now) autoClaimAll();
+    });
+  }
+
+  document.getElementById("btn-auto-all").addEventListener("click", autoClaimAll);
   document.getElementById("btn-refresh-all").addEventListener("click", loadAndRefreshAll);
   document.getElementById("btn-save-key").addEventListener("click", () => {
     const k = (document.getElementById("custom-key").value || "").trim();
@@ -593,6 +690,7 @@
     }
   });
 
+  initAutoToggle();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", loadAndRefreshAll);
   } else {

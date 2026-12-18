@@ -106,23 +106,41 @@ func builtinSolverAvailable() error {
 			return fmt.Errorf("built-in solver requires %s on PATH (configure captcha_node_path / captcha_python_bin if custom)", bin)
 		}
 	}
-	chrome := strings.TrimSpace(cfg.CaptchaChromeBin)
+	chrome := resolveChromeBinary()
 	if chrome == "" {
-		chrome = os.Getenv("CHROME_BIN")
-	}
-	if chrome == "" {
-		if _, err := exec.LookPath("chromium"); err != nil {
-			if _, err := exec.LookPath("google-chrome"); err != nil {
-				return errors.New("built-in solver requires a Chromium binary; set captcha_chrome_bin or CHROME_BIN")
-			}
-		}
-	} else if _, err := os.Stat(chrome); err != nil {
-		return fmt.Errorf("configured captcha_chrome_bin is not accessible: %v", err)
+		return errors.New("built-in solver requires a Chromium binary; set captcha_chrome_bin or CHROME_BIN")
 	}
 	if runtime.GOOS != "linux" {
 		return errors.New("built-in captcha solver is currently supported on Linux hosts only")
 	}
 	return nil
+}
+
+func resolveChromeBinary() string {
+	cfg := getConfig()
+	for _, candidate := range []string{strings.TrimSpace(cfg.CaptchaChromeBin), strings.TrimSpace(os.Getenv("CHROME_BIN"))} {
+		if candidate == "" {
+			continue
+		}
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	// Playwright keeps full Chromium builds under ~/.cache/ms-playwright; the
+	// embedded solver needs the full browser, not the headless shell.
+	home := strings.TrimSpace(os.Getenv("HOME"))
+	if home != "" {
+		matches, _ := filepath.Glob(filepath.Join(home, ".cache", "ms-playwright", "chromium-*", "chrome-linux", "chrome"))
+		if len(matches) > 0 {
+			return matches[len(matches)-1]
+		}
+	}
+	return ""
 }
 
 func runBuiltinCaptchaSolver(sceneID, prefix, region string) (string, error) {
@@ -135,10 +153,7 @@ func runBuiltinCaptchaSolver(sceneID, prefix, region string) (string, error) {
 	}
 	outPath := filepath.Join(os.TempDir(), fmt.Sprintf("omc-zcode-solve-%d.json", time.Now().UnixNano()))
 	cfg := getConfig()
-	chrome := strings.TrimSpace(cfg.CaptchaChromeBin)
-	if chrome == "" {
-		chrome = os.Getenv("CHROME_BIN")
-	}
+	chrome := resolveChromeBinary()
 	node := strings.TrimSpace(cfg.CaptchaNodePath)
 	if node == "" {
 		node = "node"
@@ -147,12 +162,16 @@ func runBuiltinCaptchaSolver(sceneID, prefix, region string) (string, error) {
 	if python == "" {
 		python = "python3"
 	}
+	nodePath := os.Getenv("NODE_PATH")
+	if strings.TrimSpace(nodePath) == "" {
+		nodePath = discoverNodeModules()
+	}
 	cmd := exec.Command("xvfb-run", "-a", node, filepath.Join(dir, "solve_captcha_e2e.js"))
 	cmd.Env = append(os.Environ(),
 		"OUT="+outPath,
 		"SCENE_ID="+sceneID,
 		"PREFIX="+prefix,
-		"NODE_PATH="+os.Getenv("NODE_PATH"),
+		"NODE_PATH="+nodePath,
 		"CHROME_BIN="+chrome,
 		"CHROME_NODE="+node,
 		"CHROME_PYTHON="+python,
@@ -211,4 +230,23 @@ func tail(s string, n int) string {
 		return s
 	}
 	return s[len(s)-n:]
+}
+
+// discoverNodeModules looks for an installed playwright-core when NODE_PATH is
+// not set, so a host that already has it (or a sibling project's node_modules)
+// can run the embedded solver without extra configuration.
+func discoverNodeModules() string {
+	var candidates []string
+	if home := strings.TrimSpace(os.Getenv("HOME")); home != "" {
+		candidates = append(candidates, filepath.Join(home, "node_modules"))
+		if matches, _ := filepath.Glob(filepath.Join(home, ".npm", "_npx", "*", "node_modules")); len(matches) > 0 {
+			candidates = append(candidates, matches...)
+		}
+	}
+	for _, dir := range candidates {
+		if _, err := os.Stat(filepath.Join(dir, "playwright-core")); err == nil {
+			return dir
+		}
+	}
+	return ""
 }

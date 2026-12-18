@@ -50,6 +50,7 @@ type apiError struct {
 	Status  int
 	Code    string
 	Message string
+	Raw     json.RawMessage
 }
 
 func (e *apiError) Error() string {
@@ -92,7 +93,7 @@ func apiCallEnvelope(sender httpSender, method, target, auth, device string, ext
 		Data json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal(resp.Body, &env) != nil {
-		return nil, nil, &apiError{Status: resp.StatusCode, Message: "non-JSON upstream response"}
+		return nil, nil, &apiError{Status: resp.StatusCode, Message: "non-JSON upstream response", Raw: append(json.RawMessage(nil), resp.Body...)}
 	}
 	var code string
 	if len(env.Code) > 0 {
@@ -101,7 +102,7 @@ func apiCallEnvelope(sender httpSender, method, target, auth, device string, ext
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (code != "" && code != "0" && code != "200") {
-		return nil, resp.Body, &apiError{Status: resp.StatusCode, Code: code, Message: env.Msg}
+		return nil, resp.Body, &apiError{Status: resp.StatusCode, Code: code, Message: env.Msg, Raw: append(json.RawMessage(nil), resp.Body...)}
 	}
 	return env.Data, resp.Body, nil
 }

@@ -155,6 +155,8 @@ func claimRoutes() []map[string]any {
 		{"method": http.MethodGet, "path": claimAPIPrefix + "/ping", "menu": "", "description": desc},
 		{"method": http.MethodGet, "path": claimAPIPrefix + "/diagnose", "menu": "", "description": "Raw preview response and device context for debugging."},
 		{"method": http.MethodPost, "path": claimAPIPrefix + "/auto", "menu": "", "description": "Solve captcha in-process and claim automatically."},
+		{"method": http.MethodPost, "path": claimAPIPrefix + "/auto-all", "menu": "", "description": "Solve captcha and claim for every ZCode credential."},
+		{"method": http.MethodGet, "path": claimAPIPrefix + "/auto/status", "menu": "", "description": "Automatic claim daemon status and per-account cooldowns."},
 	}
 }
 
@@ -271,6 +273,21 @@ func handleClaimAPI(req pluginapi.ManagementRequest) (pluginapi.ManagementRespon
 			"active_plans": bal.Plans,
 		}), true
 
+	case sub == "/auto-all" && req.Method == http.MethodPost:
+		results := runAutoClaimAll(dir)
+		return managementJSON(http.StatusOK, map[string]any{
+			"results":          results,
+			"auto_claim":       getConfig().AutoClaim,
+			"interval_minutes": getConfig().AutoClaimIntervalMinutes,
+		}), true
+
+	case sub == "/auto/status" && req.Method == http.MethodGet:
+		return managementJSON(http.StatusOK, map[string]any{
+			"auto_claim":       getConfig().AutoClaim,
+			"interval_minutes": getConfig().AutoClaimIntervalMinutes,
+			"cooldowns":        autoClaimCooldownSnapshot(),
+		}), true
+
 	case sub == "/auto" && req.Method == http.MethodPost:
 		body, err := decodeAutoClaimBody(req.Body)
 		if err != nil {
@@ -324,6 +341,9 @@ func handleClaimAPI(req pluginapi.ManagementRequest) (pluginapi.ManagementRespon
 				"error":   err.Error(),
 				"outcome": outcome,
 			}), true
+		}
+		if outcome.PlanName == "" {
+			outcome.PlanName = claimPlanName(claimSender(), c, strings.TrimSpace(body.PlanID))
 		}
 		return managementJSON(http.StatusOK, outcome), true
 	}

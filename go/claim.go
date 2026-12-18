@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Claim flow against the ZCode billing API, mirroring the vendor client:
@@ -54,6 +56,9 @@ type claimOutcome struct {
 	Code        string `json:"code,omitempty"`
 	Message     string `json:"message,omitempty"`
 	NextClaimAt int64  `json:"next_claim_at,omitempty"`
+	ServerTime  int64  `json:"server_time,omitempty"`
+	StartsAt    int64  `json:"starts_at,omitempty"`
+	EndsAt      int64  `json:"ends_at,omitempty"`
 }
 
 // claimError is a vendor rejection with its business code; code 1005 carries
@@ -78,7 +83,7 @@ func claimFailureMessage(code string, msg string) string {
 	case "1004":
 		base = "当前账号暂不满足该套餐的领取条件"
 	case "1005":
-		base = "今日领取次数已达上限"
+		base = "今日领取名额已用完"
 	case "3001":
 		base = "参数错误，请刷新重试"
 	case "3007":
@@ -100,9 +105,20 @@ func claimErrorFrom(err error) error {
 		return err
 	}
 	e := &claimError{Code: api.Code, Message: claimFailureMessage(api.Code, api.Message)}
-	if e.Code == "1005" {
-		// The claim window ends with the plan itself.
-		e.NextAt = 0
+	if e.Code == "1005" && len(api.Raw) > 0 {
+		// The vendor carries the plan end time under data.plan.ends_at (seconds);
+		// surface it as milliseconds so callers know when the next claim window
+		// opens instead of retrying into a spent quota.
+		var doc struct {
+			Data struct {
+				Plan struct {
+					EndsAt number `json:"ends_at"`
+				} `json:"plan"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(api.Raw, &doc) == nil && doc.Data.Plan.EndsAt.Known && doc.Data.Plan.EndsAt.Value > 0 {
+			e.NextAt = int64(doc.Data.Plan.EndsAt.Value * 1000)
+		}
 	}
 	return e
 }
@@ -189,24 +205,40 @@ func previewFromMarketing(sender httpSender, c credential) ([]claimPlan, error) 
 		return nil, nil
 	}
 	var found []claimPlan
+	seen := map[string]bool{}
+	add := func(raw []byte) bool {
+		parsed, _ := plansFromRaw(raw)
+		added := false
+		for _, p := range parsed {
+			if p.PlanID != "" && !seen[p.PlanID] {
+				seen[p.PlanID] = true
+				found = append(found, p)
+				added = true
+			}
+		}
+		return added
+	}
 	var walk func(any)
 	walk = func(v any) {
 		switch node := v.(type) {
 		case map[string]any:
-			if zp, ok := node["zcode_plan"].(map[string]any); ok {
-				if b, err := json.Marshal(zp); err == nil {
-					if parsed, _ := plansFromRaw(b); len(parsed) > 0 {
-						found = append(found, parsed...)
+			// The marketing touch payload has shipped zcode_plan as either an
+			// object or a JSON-encoded string, and as a bare plan object.
+			if raw, ok := node["zcode_plan"]; ok {
+				switch zp := raw.(type) {
+				case map[string]any:
+					if b, err := json.Marshal(zp); err == nil && add(b) {
+						return
+					}
+				case string:
+					if add([]byte(zp)) {
 						return
 					}
 				}
 			}
 			if pid, ok := node["plan_id"].(string); ok && pid != "" {
-				if b, err := json.Marshal(node); err == nil {
-					if parsed, _ := plansFromRaw(b); len(parsed) > 0 {
-						found = append(found, parsed...)
-						return
-					}
+				if b, err := json.Marshal(node); err == nil && add(b) {
+					return
 				}
 			}
 			for _, val := range node {
@@ -223,10 +255,24 @@ func previewFromMarketing(sender httpSender, c credential) ([]claimPlan, error) 
 }
 
 func plansFromRaw(raw json.RawMessage) ([]claimPlan, error) {
+	// A bare plan object (as carried under zcode_plan in the marketing payload)
+	// is a one-element list rather than an envelope with no plans.
+	var single map[string]json.RawMessage
+	if json.Unmarshal(raw, &single) == nil {
+		if id := firstNonEmpty(rawText(single["plan_id"]), rawText(single["planId"])); id != "" {
+			if _, hasPlans := single["plans"]; !hasPlans {
+				return buildClaimPlans([]map[string]json.RawMessage{single}), nil
+			}
+		}
+	}
 	entries, err := planEntries(raw)
 	if err != nil {
 		return nil, err
 	}
+	return buildClaimPlans(entries), nil
+}
+
+func buildClaimPlans(entries []map[string]json.RawMessage) []claimPlan {
 	plans := make([]claimPlan, 0, len(entries))
 	for _, entry := range entries {
 		id := firstNonEmpty(rawText(entry["plan_id"]), rawText(entry["planId"]))
@@ -264,7 +310,15 @@ func plansFromRaw(raw json.RawMessage) ([]claimPlan, error) {
 		}
 		plans = append(plans, plan)
 	}
-	return plans, nil
+	// Highest priority first, then a stable plan id order, matching the
+	// vendor client so auto-claim picks the same plan a user would.
+	sort.SliceStable(plans, func(i, j int) bool {
+		if plans[i].Priority != plans[j].Priority {
+			return plans[i].Priority > plans[j].Priority
+		}
+		return plans[i].PlanID < plans[j].PlanID
+	})
+	return plans
 }
 
 // planEntries finds the claimable plans in a preview document. The payload has
@@ -469,7 +523,8 @@ func submitClaim(sender httpSender, c credential, planID, captchaParam, captchaR
 	if strings.TrimSpace(captchaRegion) != "" {
 		headers.Set("X-Aliyun-Captcha-Verify-Region", strings.TrimSpace(captchaRegion))
 	}
-	if _, err := apiCall(sender, "POST", billingClaimURL, "Bearer "+c.JWT, c.Device, headers, map[string]string{"plan_id": planID}); err != nil {
+	data, err := apiCall(sender, "POST", billingClaimURL, "Bearer "+c.JWT, c.Device, headers, map[string]string{"plan_id": planID})
+	if err != nil {
 		cerr := claimErrorFrom(err)
 		if ce, ok := cerr.(*claimError); ok {
 			out.Code = ce.Code
@@ -481,10 +536,46 @@ func submitClaim(sender httpSender, c credential, planID, captchaParam, captchaR
 		return out, err
 	}
 	out.Claimed = true
-	if name := claimPlanName(sender, c, planID); name != "" {
-		out.PlanName = name
-	}
+	out.ServerTime, out.StartsAt, out.EndsAt = claimTimesFromRaw(data)
 	return out, nil
+}
+
+// claimTimesFromRaw reads the vendor's server clock and plan window from a
+// successful claim payload. Values are seconds upstream and milliseconds in
+// the response so callers can compare them with time.Now().
+func claimTimesFromRaw(raw json.RawMessage) (serverTime, startsAt, endsAt int64) {
+	var doc struct {
+		ServerTime number `json:"server_time"`
+		Plan       struct {
+			StartsAt number `json:"starts_at"`
+			EndsAt   number `json:"ends_at"`
+		} `json:"plan"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil {
+		return 0, 0, 0
+	}
+	ms := func(n number) int64 {
+		if !n.Known || n.Value <= 0 {
+			return 0
+		}
+		return int64(n.Value * 1000)
+	}
+	return ms(doc.ServerTime), ms(doc.Plan.StartsAt), ms(doc.Plan.EndsAt)
+}
+
+// claimCooldownUntil computes when an account may be claimed again based on
+// the vendor's business code. Code 1005 (daily claim quota spent) uses the
+// plan's ends_at carried in the response; other business rejections rest for an
+// hour, while transport failures retry on the next round.
+func claimCooldownUntil(code string, nextAt int64, now time.Time) time.Time {
+	if code == "1005" && nextAt > 0 {
+		return time.UnixMilli(nextAt)
+	}
+	switch code {
+	case "1001", "1002", "1003", "1004", "1005", "3001", "3007", "401":
+		return now.Add(time.Hour)
+	}
+	return now
 }
 
 // claimPlanName resolves a display name from the preview list so the outcome

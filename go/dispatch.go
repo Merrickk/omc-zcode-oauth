@@ -8,7 +8,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
-var pluginVersion = "0.4.18"
+var pluginVersion = "0.4.19"
 
 type rpcAuthStart struct {
 	pluginapi.AuthLoginStartRequest
@@ -53,6 +53,8 @@ func registration() any {
 		{Name: "app_version", Type: pluginapi.ConfigFieldTypeString, Description: "ZCode client version (default 3.16.3; must match the installed ZCode client)."},
 		{Name: "team_language", Type: pluginapi.ConfigFieldTypeEnum, EnumValues: []string{"zh", "en"}, Description: "Team business API language (default en)."},
 		{Name: "public_base_url", Type: pluginapi.ConfigFieldTypeString, Description: "Legacy public base URL, retained for configuration compatibility. Native OAuth login uses the vendor URL and does not use this setting (default empty)."},
+		{Name: "auto_claim", Type: pluginapi.ConfigFieldTypeBoolean, Description: "Automatically claim available gift plans for every ZCode credential on the claim schedule (default true)."},
+		{Name: "auto_claim_interval_minutes", Type: pluginapi.ConfigFieldTypeInteger, Description: "Minutes between automatic claim rounds (1-1440, default 10)."},
 	}}, "capabilities": map[string]any{"auth_provider": true, "model_provider": true, "executor": true, "executor_model_scope": "oauth", "executor_input_formats": []string{"claude"}, "executor_output_formats": []string{"claude"}, "quota_provider": true, "management_api": true}}
 }
 func handleMethod(method string, raw []byte) (any, error) {

@@ -46,7 +46,7 @@ func TestOMCDescriptorMatchesBuildMetadata(t *testing.T) {
 		}
 	}
 	metadata := registration().(map[string]any)["metadata"].(pluginapi.Metadata)
-	if metadata.Version != descriptor.PluginVersion || metadata.Name != "OMC ZCode OAuth" || len(metadata.ConfigFields) != 6 {
+	if metadata.Version != descriptor.PluginVersion || metadata.Name != "OMC ZCode OAuth" || len(metadata.ConfigFields) != 8 {
 		t.Fatal("native CPA metadata or configuration changed")
 	}
 }
@@ -64,8 +64,8 @@ func TestOMCResourceRegistrationIsStaticOnly(t *testing.T) {
 	if err := json.Unmarshal(raw, &registration); err != nil {
 		t.Fatal(err)
 	}
-	if len(registration.Routes) != 7 || len(registration.Resources) != 4 {
-		t.Fatal("expected the seven claim API routes, two static logos, the claim page and one optional declaration")
+	if len(registration.Routes) != 9 || len(registration.Resources) != 4 {
+		t.Fatal("expected the nine claim API routes, two static logos, the claim page and one optional declaration")
 	}
 	want := []string{"/zai.png", "/bigmodel.png", "/claim.html", "/omc.json"}
 	// Only the claim page is a menu entry (a page the console can host); the

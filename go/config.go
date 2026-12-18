@@ -10,22 +10,24 @@ import (
 )
 
 type config struct {
-	Mode           string `yaml:"mode"`
-	MaxConcurrency int    `yaml:"max_concurrency"`
-	AppVersion     string `yaml:"app_version"`
-	TeamLanguage   string `yaml:"team_language"`
-	PublicBaseURL  string `yaml:"public_base_url"`
-	Site             string `yaml:"site"`
-	CaptchaChromeBin string `yaml:"captcha_chrome_bin"`
-	CaptchaNodePath  string `yaml:"captcha_node_path"`
-	CaptchaPythonBin string `yaml:"captcha_python_bin"`
+	Mode                     string `yaml:"mode"`
+	MaxConcurrency           int    `yaml:"max_concurrency"`
+	AppVersion               string `yaml:"app_version"`
+	TeamLanguage             string `yaml:"team_language"`
+	PublicBaseURL            string `yaml:"public_base_url"`
+	Site                     string `yaml:"site"`
+	CaptchaChromeBin         string `yaml:"captcha_chrome_bin"`
+	CaptchaNodePath          string `yaml:"captcha_node_path"`
+	CaptchaPythonBin         string `yaml:"captcha_python_bin"`
+	AutoClaim                bool   `yaml:"auto_claim"`
+	AutoClaimIntervalMinutes int    `yaml:"auto_claim_interval_minutes"`
 }
 
 var configMu sync.RWMutex
 var currentConfig = defaults()
 
 func defaults() config {
-	return config{Mode: "own", MaxConcurrency: 3, AppVersion: "3.11.2", TeamLanguage: "en", Site: "zai"}
+	return config{Mode: "own", MaxConcurrency: 3, AppVersion: "3.11.2", TeamLanguage: "en", Site: "zai", AutoClaim: true, AutoClaimIntervalMinutes: 10}
 }
 func getConfig() config { configMu.RLock(); defer configMu.RUnlock(); return currentConfig }
 func configure(raw []byte) error {
@@ -37,6 +39,9 @@ func configure(raw []byte) error {
 	}
 	if (c.Mode != "own" && c.Mode != "team") || (c.TeamLanguage != "zh" && c.TeamLanguage != "en") || c.MaxConcurrency < 1 || c.MaxConcurrency > 100 || strings.TrimSpace(c.AppVersion) == "" {
 		return fmt.Errorf("invalid zcode plugin configuration")
+	}
+	if c.AutoClaimIntervalMinutes < 1 || c.AutoClaimIntervalMinutes > 1440 {
+		return fmt.Errorf("invalid zcode plugin configuration: auto_claim_interval_minutes must be between 1 and 1440")
 	}
 	c.PublicBaseURL = strings.TrimSpace(c.PublicBaseURL)
 	if c.PublicBaseURL != "" {

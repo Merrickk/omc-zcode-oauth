@@ -478,7 +478,35 @@ POST /v0/management/plugins/omc-zcode-oauth/claim/auto
 {"auth":"<credential file>","plan_id":"<optional>","captcha_region":"cn","activate":true}
 ```
 
-The embedded claim page also exposes an "自动领取（内建验证码）" button.
+The embedded claim page also exposes "自动领取全部", which calls the batch
+route:
+
+```text
+POST /v0/management/plugins/omc-zcode-oauth/claim/auto-all
+GET  /v0/management/plugins/omc-zcode-oauth/claim/auto/status
+```
+
+The background daemon claims every ZCode credential on a configurable schedule:
+
+```yaml
+plugins:
+  configs:
+    omc-zcode-oauth:
+      auto_claim: true                  # default true
+      auto_claim_interval_minutes: 10   # 1-1440, default 10
+```
+
+Each round reports activation presence, walks the preview plan list (highest
+priority first, up to five claims per account), solves the captcha with the
+embedded solver, and records a per-account cooldown: business code 1005 rests
+until the plan's `ends_at` returned by the vendor, other business rejections
+rest for one hour, and transport failures retry on the next round. The
+`auto/status` route reports the switch, interval and active cooldowns.
+
+ZCode 3.18+ credentials encrypted with `enc:v2:os:` (OS keyring) and
+`enc:v2:env:` are also understood when the plugin resolves a zcode-switch
+account's device identity; the data root follows `setting.json`'s
+`dataBaseDir` in the same precedence order as zcode-switch.
 
 ## Claim preview device identity (0.4.4)
 
