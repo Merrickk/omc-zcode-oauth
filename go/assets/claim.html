@@ -521,6 +521,9 @@
               acc.claimed = true;
             }
           }
+          if (res && res.preview_error && !(Array.isArray(res.plans) && res.plans.length)) {
+            acc.error = "活动查询失败: " + res.preview_error;
+          }
         } catch(e) {
           acc.error = "资格刷新失败: " + e.message;
         }

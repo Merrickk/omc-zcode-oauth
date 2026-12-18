@@ -85,6 +85,13 @@ func claimCredential(dir, name string) (credential, error) {
 	return c, nil
 }
 
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 func managementJSON(status int, value any) pluginapi.ManagementResponse {
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -203,10 +210,11 @@ func handleClaimAPI(req pluginapi.ManagementRequest) (pluginapi.ManagementRespon
 		}
 		bal, _ := fetchBalance(claimSender(), c)
 		return managementJSON(http.StatusOK, map[string]any{
-			"auth":         name,
-			"plans":        plans,
-			"active_plans": bal.Plans,
-			"claimed":      len(bal.Plans) > 0,
+			"auth":          name,
+			"plans":         plans,
+			"active_plans":  bal.Plans,
+			"claimed":       len(bal.Plans) > 0,
+			"preview_error": errString(err),
 		}), true
 
 	case sub == "/diagnose" && req.Method == http.MethodGet:
