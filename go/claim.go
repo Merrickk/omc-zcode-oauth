@@ -194,6 +194,15 @@ func previewPlans(sender httpSender, c credential) ([]claimPlan, error) {
 	return plansFromRaw(payloadOrEnvelope(data, body))
 }
 
+// claimablePlans lists plans the account may still claim. The vendor's
+// billing/preview omits plans already active on the account (a claimed reward
+// disappears from preview while it remains in billing/balance), so callers
+// that need to tell "already claimed" from "nothing available" must combine
+// preview with the active plans in balance.
+func claimablePlans(sender httpSender, c credential) ([]claimPlan, error) {
+	return previewPlans(sender, c)
+}
+
 func previewFromMarketing(sender httpSender, c credential) ([]claimPlan, error) {
 	data, body, err := apiCallEnvelope(sender, "GET", marketingTouchURL, "Bearer "+c.JWT, c.Device, billingHeaders(c.JWT), nil)
 	if err != nil {
@@ -642,4 +651,21 @@ func reportActivationEvents(sender httpSender, c credential) error {
 		}
 	}
 	return nil
+}
+
+// activePlanIDs returns the plan identifiers currently active on the account
+// from billing/balance. Used to distinguish an already-claimed reward from an
+// empty campaign and to avoid re-claiming a plan the account already holds.
+func activePlanIDs(sender httpSender, c credential) map[string]bool {
+	out := map[string]bool{}
+	bal, err := fetchBalance(sender, c)
+	if err != nil {
+		return out
+	}
+	for _, p := range bal.Plans {
+		if id := strings.TrimSpace(string(p.PlanID)); id != "" {
+			out[id] = true
+		}
+	}
+	return out
 }

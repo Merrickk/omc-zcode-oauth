@@ -17,15 +17,16 @@ type autoClaimRequest struct {
 }
 
 type autoClaimResult struct {
-	Auth        string `json:"auth"`
-	PlanID      string `json:"plan_id"`
-	PlanName    string `json:"plan_name,omitempty"`
-	Solved      bool   `json:"solved"`
-	Claimed     bool   `json:"claimed"`
-	Skipped     bool   `json:"skipped,omitempty"`
-	Code        string `json:"code,omitempty"`
-	Message     string `json:"message,omitempty"`
-	NextClaimAt int64  `json:"next_claim_at,omitempty"`
+	Auth           string `json:"auth"`
+	PlanID         string `json:"plan_id"`
+	PlanName       string `json:"plan_name,omitempty"`
+	Solved         bool   `json:"solved"`
+	Claimed        bool   `json:"claimed"`
+	AlreadyClaimed bool   `json:"already_claimed,omitempty"`
+	Skipped        bool   `json:"skipped,omitempty"`
+	Code           string `json:"code,omitempty"`
+	Message        string `json:"message,omitempty"`
+	NextClaimAt    int64  `json:"next_claim_at,omitempty"`
 }
 
 // solveCaptchaFn is a seam so tests can exercise autoClaim without launching
@@ -154,6 +155,19 @@ func autoClaim(sender httpSender, dir string, req autoClaimRequest) autoClaimRes
 		time.Sleep(autoClaimPlanGap)
 	}
 	if !claimedAny {
+		// billing/preview omits plans already active on the account, so an empty
+		// preview is not the same as "no campaign". Check billing/balance: an
+		// active plan means the reward was already claimed earlier.
+		if active := activePlanIDs(sender, c); len(active) > 0 {
+			for id := range active {
+				result.PlanID = id
+				break
+			}
+			result.AlreadyClaimed = true
+			result.Skipped = true
+			result.Message = "已领取过该套餐（已生效）"
+			return result
+		}
 		result.Skipped = result.Message == ""
 		if result.Skipped {
 			result.Message = "没有待领取的套餐"

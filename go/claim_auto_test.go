@@ -190,6 +190,8 @@ func TestAutoClaimSkipsWhenPreviewEmpty(t *testing.T) {
 			return jsonReply(`{"plans":[]}`), nil
 		case strings.Contains(r.URL, "/marketing/touch"):
 			return jsonReply(`{}`), nil
+		case strings.Contains(r.URL, "/billing/balance"):
+			return jsonReply(`{"server_time":1797613578,"plans":[],"balances":[]}`), nil
 		default:
 			t.Fatalf("unexpected request %s", r.URL)
 			return pluginapi.HTTPResponse{}, nil
@@ -197,6 +199,37 @@ func TestAutoClaimSkipsWhenPreviewEmpty(t *testing.T) {
 	}}
 	out := autoClaim(fake, dir, autoClaimRequest{Auth: name, Activate: true})
 	if out.Claimed || !out.Skipped || out.Message == "" {
+		t.Fatalf("autoClaim = %+v", out)
+	}
+	if out.AlreadyClaimed {
+		t.Fatalf("empty account must not report already claimed: %+v", out)
+	}
+}
+
+func TestAutoClaimReportsAlreadyClaimedWhenPreviewEmptyButBalanceActive(t *testing.T) {
+	dir := t.TempDir()
+	c := credential{Site: "zai", JWT: "fixture.jwt.token", Device: "fixture-device", UID: "claim-uid"}
+	name := "zcode-claimed-test.json"
+	if err := os.WriteFile(filepath.Join(dir, name), storage(c), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeSender{reply: func(r pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		switch {
+		case strings.Contains(r.URL, "/event/report"):
+			return jsonReply(`{}`), nil
+		case strings.Contains(r.URL, "/billing/preview"):
+			return jsonReply(`{"server_time":1797613578,"plans":[]}`), nil
+		case strings.Contains(r.URL, "/marketing/touch"):
+			return jsonReply(`{}`), nil
+		case strings.Contains(r.URL, "/billing/balance"):
+			return jsonReply(`{"server_time":1797613578,"plans":[{"plan_id":"zcode-v3-start-plan-1218-e38c","user_plan_id":"u1","name":"ZCODE WEEKEND BUILD","status":"active","starts_at":1797602083,"ends_at":1797814800}],"balances":[]}`), nil
+		default:
+			t.Fatalf("unexpected request %s", r.URL)
+			return pluginapi.HTTPResponse{}, nil
+		}
+	}}
+	out := autoClaim(fake, dir, autoClaimRequest{Auth: name, Activate: true})
+	if !out.AlreadyClaimed || !out.Skipped || out.Claimed || out.PlanID != "zcode-v3-start-plan-1218-e38c" {
 		t.Fatalf("autoClaim = %+v", out)
 	}
 }

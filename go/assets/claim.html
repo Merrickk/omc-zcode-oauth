@@ -233,7 +233,7 @@
 
 <header>
   <div class="title-group">
-    <h1>活动领取 <span style="font-size:12px;opacity:0.75;font-weight:normal;color:#58a6ff;">v0.4.19</span></h1>
+    <h1>活动领取 <span style="font-size:12px;opacity:0.75;font-weight:normal;color:#58a6ff;">v0.4.20</span></h1>
     <span class="badge" title="后台定时自动为所有账号上报心跳并领取奖励">后台 30m 自动巡检中</span>
   </div>
   <div class="actions">
@@ -269,13 +269,9 @@
 (function() {
   "use strict";
   const CLAIM_API = "/v0/management/plugins/omc-zcode-oauth/claim";
-  // Fallback campaign shown only when the vendor preview returns no plan yet
-  // (for example a weekend marketing banner that the preview endpoint lags on).
-  const DEFAULT_CAMPAIGN_PLAN = {
-    plan_id: "zcode-v3-start-plan-wk-1120",
-    name: "ZCODE WEEKEND BUILD",
-    description: "GLM-5.3-Flash · 5 亿 Token"
-  };
+  // Kept empty on purpose: the vendor's billing/preview is the source of truth
+  // for claimable plans. Hard-coding an old campaign plan ID makes unclaimed
+  // accounts show a stale campaign and fails on the claim endpoint.
 
   const CPAMC_AUTH_KEY = "cli-proxy-auth";
   const CPAMC_PREFIX = "enc::v2::";
@@ -448,9 +444,9 @@
         const grants = (Array.isArray(curPlan.grants) && curPlan.grants.length) ? curPlan.grants.join(" · ") : (curPlan.description || "");
         pdesc.textContent = grants || "可领取活动套餐";
       } else {
-        pname.className = "plan-name claimable";
-        pname.textContent = DEFAULT_CAMPAIGN_PLAN.name;
-        pdesc.textContent = DEFAULT_CAMPAIGN_PLAN.description + "（可尝试领取）";
+        pname.className = "plan-name none";
+        pname.textContent = "暂无可领活动";
+        pdesc.textContent = "当前活动接口未下发待领套餐";
       }
       pinfo.appendChild(pname);
       pinfo.appendChild(pdesc);
@@ -463,14 +459,18 @@
         tag.className = "claimed-tag";
         tag.textContent = "已领取";
         acts.appendChild(tag);
-      } else {
+      } else if (curPlan) {
         const btn = document.createElement("button");
         btn.className = "primary";
         btn.textContent = acc.busy ? "领取中…" : "领取";
         btn.disabled = acc.busy;
-        const targetPid = curPlan ? curPlan.plan_id : DEFAULT_CAMPAIGN_PLAN.plan_id;
-        btn.onclick = () => claimAccount(acc, targetPid);
+        btn.onclick = () => claimAccount(acc, curPlan.plan_id);
         acts.appendChild(btn);
+      } else {
+        const none = document.createElement("span");
+        none.className = "account-file";
+        none.textContent = "-";
+        acts.appendChild(none);
       }
 
       row.appendChild(info);
@@ -614,7 +614,11 @@
         renderList();
         try {
           const curPlan = (Array.isArray(acc.plans) && acc.plans.length > 0) ? acc.plans[0] : null;
-          const planId = curPlan ? curPlan.plan_id : DEFAULT_CAMPAIGN_PLAN.plan_id;
+          if (!curPlan) {
+            acc.msg = "暂无可领套餐";
+            continue;
+          }
+          const planId = curPlan.plan_id;
           let res = null;
           try {
             res = await claimWithBrowserCaptcha(acc, planId);

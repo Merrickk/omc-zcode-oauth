@@ -206,6 +206,7 @@ func handleClaimAPI(req pluginapi.ManagementRequest) (pluginapi.ManagementRespon
 			"auth":         name,
 			"plans":        plans,
 			"active_plans": bal.Plans,
+			"claimed":      len(bal.Plans) > 0,
 		}), true
 
 	case sub == "/diagnose" && req.Method == http.MethodGet:
@@ -271,6 +272,7 @@ func handleClaimAPI(req pluginapi.ManagementRequest) (pluginapi.ManagementRespon
 			"activated":    true,
 			"plans":        plans,
 			"active_plans": bal.Plans,
+			"claimed":      len(bal.Plans) > 0,
 		}), true
 
 	case sub == "/auto-all" && req.Method == http.MethodPost:
