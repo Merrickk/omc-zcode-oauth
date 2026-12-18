@@ -455,6 +455,15 @@ contain the business token those endpoints require.
   credential may have no active bucket containing that model.
 - **A 3012 marker blocks calls:** check the account in ZCode. Only remove the
   marker after the vendor clears the account.
+## Gift model routing
+
+A gift-only credential (empty Coding Plan key) advertises only the models that
+have a usable bucket in `billing/balance`. Accounts with no active gift bucket
+advertise no models, so the gateway never routes `glm-5.4` traffic to them and
+the executor's `no usable ZCode gift bucket` refusal cannot be triggered by a
+stale catalogue. `GLM-5.4` is included in the local metadata table for start-plan
+buckets.
+
 ## Automatic claim with the built-in captcha solver
 
 Since 0.4.0 the plugin embeds the captcha solver assets inside the shared

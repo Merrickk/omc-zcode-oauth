@@ -113,6 +113,7 @@ func fetchCatalog(sender httpSender) *catalog {
 }
 func fallbackModels() []pluginapi.ModelInfo {
 	return []pluginapi.ModelInfo{
+		modelInfo("GLM-5.4", 1000000, 128000, []string{"low", "high", "max"}),
 		modelInfo("GLM-5.3", 1000000, 128000, []string{"low", "high", "max"}),
 		modelInfo("GLM-5.3-Flash", 1000000, 128000, []string{"low", "high", "max"}),
 		modelInfo("GLM-5.2", 1000000, 128000, []string{"none", "high", "max"}),
@@ -233,12 +234,16 @@ func modelsForAuth(req pluginapi.AuthModelRequest, sender httpSender) (pluginapi
 	}
 	balance, err := fetchBalance(sender, c)
 	if err != nil {
-		return pluginapi.ModelResponse{Provider: "zcode", Models: models}, nil
+		// A gift-only credential cannot be routed without a verified balance:
+		// advertising the full catalogue here sends glm-5.4 traffic to accounts
+		// with no gift bucket, where prepareRequest rejects it with 429.
+		return pluginapi.ModelResponse{Provider: "zcode", Models: nil}, nil
 	}
 	// A gift-only credential reaches exactly the models with an active gift
 	// bucket, so that bucket set is the truthful catalogue; the vendor catalogue
 	// only supplies metadata for names it also knows. An account with no usable
-	// bucket keeps the catalogue so a flaky balance read cannot hide everything.
+	// bucket must advertise no models: otherwise the gateway routes requests to
+	// it and the executor refuses them with "no usable ZCode gift bucket".
 	known := make(map[string]pluginapi.ModelInfo, len(models))
 	for _, m := range models {
 		known[strings.ToLower(m.ID)] = m
@@ -259,12 +264,20 @@ func modelsForAuth(req pluginapi.AuthModelRequest, sender httpSender) (pluginapi
 			m, ok := known[key]
 			if !ok {
 				m = modelInfo(name, 0, 0, nil)
+				// Fall back to the local metadata table for models the catalog
+				// does not list (for example a newly granted start-plan bucket).
+				for _, f := range fallbackModels() {
+					if strings.EqualFold(f.ID, name) {
+						m = f
+						break
+					}
+				}
 			}
 			gift = append(gift, m)
 		}
 	}
 	if len(gift) == 0 {
-		return pluginapi.ModelResponse{Provider: "zcode", Models: models}, nil
+		return pluginapi.ModelResponse{Provider: "zcode", Models: nil}, nil
 	}
 	return pluginapi.ModelResponse{Provider: "zcode", Models: gift}, nil
 }

@@ -151,10 +151,10 @@ func prepareRequest(req pluginapi.ExecutorRequest, sender httpSender) (requestPl
 		}
 		b, e := fetchBalance(sender, c)
 		if e != nil {
-			return plan, pluginabi.NewError("gift_unavailable", "could not verify ZCode gift balance", 503)
+			return plan, pluginabi.NewError("gift_unavailable", "could not verify ZCode gift balance: "+e.Error(), 503)
 		}
 		if !giftHasModel(b, model) {
-			return plan, pluginabi.NewError("quota_exhausted", "no usable ZCode gift bucket for requested model", 429)
+			return plan, pluginabi.NewError("quota_exhausted", "no usable ZCode gift bucket for requested model "+model+" (plans="+fmt.Sprint(len(b.Plans))+" balances="+fmt.Sprint(len(b.Balances))+")", 429)
 		}
 	}
 	sid := sessionID(req.Headers.Get("x-session-id"), c.Device)

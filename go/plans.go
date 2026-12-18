@@ -68,6 +68,7 @@ type giftBucket struct {
 	Total         number     `json:"total_units"`
 	Used          number     `json:"used_units"`
 	Remaining     number     `json:"remaining_units"`
+	Available     number     `json:"available_units"`
 	Expires       number     `json:"expires_at"`
 	PeriodStart   number     `json:"period_start"`
 	PeriodEnd     number     `json:"period_end"`
@@ -146,6 +147,9 @@ func bucketUsable(x giftBucket, now float64) bool {
 	}
 	if x.Remaining.Known {
 		return x.Remaining.Value > 0
+	}
+	if x.Available.Known {
+		return x.Available.Value > 0
 	}
 	return !(x.Used.Known && x.Total.Known && x.Used.Value >= x.Total.Value)
 }

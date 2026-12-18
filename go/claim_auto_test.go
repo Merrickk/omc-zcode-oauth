@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -309,3 +310,64 @@ func TestZcodeDataRootFollowsSettingJSON(t *testing.T) {
 }
 
 var _ = url.QueryEscape
+
+func TestGiftOnlyModelsHiddenWithoutUsableBucket(t *testing.T) {
+	catalogCache.Lock()
+	catalogCache.value = nil
+	catalogCache.at = time.Time{}
+	catalogCache.Unlock()
+	now := time.Now().Unix()
+	sender := &fakeSender{reply: func(r pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		switch {
+		case strings.Contains(r.URL, "/client/configs"):
+			return jsonReply(`{"configs":{"builtin_provider_config_json":"https://config.example.test/builtin.json"}}`), nil
+		case strings.Contains(r.URL, "config.example.test"):
+			return pluginapi.HTTPResponse{StatusCode: 200, Body: []byte(`{"config":{"providerConfigRules":{"providerRules":[{"providerId":"account:zai-start-plan","builtinModelIds":["GLM-5.4","GLM-5.3-Flash"]}]}}}`)}, nil
+		case strings.Contains(r.URL, "billing/balance"):
+			return jsonReply(`{"server_time":` + fmt.Sprint(now) + `,"plans":[],"balances":[]}`), nil
+		default:
+			t.Fatalf("unexpected model endpoint %s", r.URL)
+			return pluginapi.HTTPResponse{}, nil
+		}
+	}}
+	c := credential{Site: "zai", JWT: "jwt", Device: "device"}
+	response, err := modelsForAuth(pluginapi.AuthModelRequest{StorageJSON: storage(c)}, sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Models) != 0 {
+		t.Fatalf("gift-only account without bucket advertised models: %+v", response.Models)
+	}
+}
+
+func TestGiftOnlyModelsIncludeGLM54Bucket(t *testing.T) {
+	catalogCache.Lock()
+	catalogCache.value = nil
+	catalogCache.at = time.Time{}
+	catalogCache.Unlock()
+	now := time.Now().Unix()
+	sender := &fakeSender{reply: func(r pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		switch {
+		case strings.Contains(r.URL, "/client/configs"):
+			return jsonReply(`{"configs":{"builtin_provider_config_json":"https://config.example.test/builtin.json"}}`), nil
+		case strings.Contains(r.URL, "config.example.test"):
+			return pluginapi.HTTPResponse{StatusCode: 200, Body: []byte(`{"config":{"providerConfigRules":{"providerRules":[{"providerId":"account:zai-start-plan","builtinModelIds":["GLM-5.3-Flash"]}]}}}`)}, nil
+		case strings.Contains(r.URL, "billing/balance"):
+			return jsonReply(`{"server_time":` + fmt.Sprint(now) + `,"plans":[{"plan_id":"p1","user_plan_id":"u1","name":"Gift","status":"active","starts_at":` + fmt.Sprint(now-60) + `,"ends_at":` + fmt.Sprint(now+3600) + `}],"balances":[{"plan_id":"p1","user_plan_id":"u1","capabilities":["model:glm-5.4"],"total_units":100,"used_units":0,"remaining_units":100,"expires_at":` + fmt.Sprint(now+3600) + `}]}`), nil
+		default:
+			t.Fatalf("unexpected model endpoint %s", r.URL)
+			return pluginapi.HTTPResponse{}, nil
+		}
+	}}
+	c := credential{Site: "zai", JWT: "jwt", Device: "device"}
+	response, err := modelsForAuth(pluginapi.AuthModelRequest{StorageJSON: storage(c)}, sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Models) != 1 || response.Models[0].ID != "glm-5.4" {
+		t.Fatalf("gift-only account did not expose GLM-5.4: %+v", response.Models)
+	}
+	if response.Models[0].DisplayName != "GLM-5.4" || response.Models[0].ContextLength <= 0 {
+		t.Fatalf("GLM-5.4 metadata missing: %+v", response.Models[0])
+	}
+}
