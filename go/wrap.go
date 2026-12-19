@@ -36,10 +36,14 @@ var prompt struct {
 		CurrentDateHeading string `json:"currentDateHeading"`
 		CurrentDateLine    string `json:"currentDateLine"`
 	} `json:"context"`
+	// ZCode 4.x Start Plan prompt fields.
+	DynamicBehavior string `json:"dynamicBehavior"`
+	DesktopContext  string `json:"desktopContext"`
+	PoweredBy       string `json:"poweredBy"`
 }
 
 func init() {
-	if err := json.Unmarshal(promptJSON, &prompt); err != nil || len(prompt.StableSections) != 2 {
+	if err := json.Unmarshal(promptJSON, &prompt); err != nil || len(prompt.StableSections) != 2 || strings.TrimSpace(prompt.DynamicBehavior) == "" || strings.TrimSpace(prompt.DesktopContext) == "" || strings.TrimSpace(prompt.PoweredBy) == "" {
 		panic("invalid embedded ZCode prompt")
 	}
 }
@@ -262,6 +266,9 @@ func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte
 	}
 	body["metadata"] = meta
 	if gift {
+		// ZCode 4.x Start Plan gateway checks a three-block system preamble,
+		// a meta user turn with the desktop context and the powered-by line,
+		// and a final-block cache mark. Mirror magpie's dress() byte layout.
 		var own []string
 		switch s := body["system"].(type) {
 		case string:
@@ -272,16 +279,14 @@ func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte
 			for _, v := range s {
 				m := asMap(v)
 				text, _ := m["text"].(string)
-				if m["type"] == "text" && strings.TrimSpace(text) != "" {
+				if strings.TrimSpace(text) != "" {
 					own = append(own, text)
 				}
 			}
 		}
+		dynamic := append([]string{prompt.DynamicBehavior}, own...)
+		body["system"] = []any{cachedText(prompt.CliPrefix), cachedText(strings.Join(prompt.StableSections, "\n\n")), cachedText("\n\n" + strings.Join(dynamic, "\n\n"))}
 		e := prompt.Environment
-		provider := "zai-api"
-		if c.Site == "bigmodel" {
-			provider = "bigmodel-api"
-		}
 		osname := runtime.GOOS
 		if osname == "windows" {
 			osname = "win32"
@@ -290,14 +295,16 @@ func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte
 		if arch == "amd64" {
 			arch = "x64"
 		}
-		powered := strings.ReplaceAll(strings.ReplaceAll(e.PoweredByLine, "{provider}", provider), "{model}", model)
-		environment := strings.Join([]string{e.Heading, e.InvokedLine, "- " + e.PlatformLabel + ": " + osname, "- " + e.OSVersionLabel + ": " + osname + " " + osRelease() + " " + arch, powered}, "\n")
-		dynamic := append([]string{prompt.BeforeEnvironment, environment, prompt.AfterEnvironment}, own...)
-		body["system"] = []any{cachedText(prompt.CliPrefix), cachedText(strings.Join(prompt.StableSections, "\n\n")), cachedText("\n\n" + strings.Join(dynamic, "\n\n"))}
+		env := strings.Join([]string{e.Heading, e.InvokedLine, "- " + e.PlatformLabel + ": " + osname, "- " + e.OSVersionLabel + ": " + osname + " " + osRelease() + " " + arch}, "\n")
+		provider := "account:zai-start-plan"
+		if c.Site == "bigmodel" {
+			provider = "account:bigmodel-start-plan"
+		}
+		powered := strings.ReplaceAll(strings.ReplaceAll(prompt.PoweredBy, "{provider}", provider), "{model}", model)
 		date := time.Now().Format("2006-01-02")
 		context := prompt.Context
-		reminder := strings.Join([]string{context.Intro, context.CurrentDateHeading + "\n" + strings.ReplaceAll(context.CurrentDateLine, "{date}", date), "", context.Outro}, "\n")
-		messages = append([]any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "<system-reminder>" + reminder + "</system-reminder>"}}}}, messages...)
+		reminder := strings.Join([]string{env, prompt.DesktopContext, powered, strings.ReplaceAll(context.CurrentDateLine, "{date}", date)}, "\n\n")
+		messages = append([]any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "<system-reminder>\n" + reminder + "\n</system-reminder>"}}}}, messages...)
 		var last map[string]any
 		for _, v := range messages {
 			m, ok := v.(map[string]any)

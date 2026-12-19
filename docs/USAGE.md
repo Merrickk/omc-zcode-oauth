@@ -39,7 +39,7 @@ plugins:
       enabled: true
       mode: own
       max_concurrency: 3
-      app_version: 3.16.3
+      app_version: 4.2.0
       team_language: en
       # zai (default) or bigmodel. Login goes straight to that vendor's
       # authorize page; a site in the authenticated auth-url request overrides it.
@@ -464,6 +464,21 @@ the executor's `no usable ZCode gift bucket` refusal cannot be triggered by a
 stale catalogue. `GLM-5.4` is included in the local metadata table for start-plan
 buckets.
 
+Start Plan requests are aligned with ZCode 4.2 / magpie: `app_version` defaults
+to 4.2.0, `X-Title: Z Code@electron`, stable `x-query-id`, and a three-block
+system preamble plus a desktop-context user turn. Older versions (3.x / 4.0.0)
+are answered by zcode.z.ai with an empty `{"code":0,"msg":"","logid":"..."}`
+envelope instead of a model response.
+
+
+
+A gift-only credential (empty Coding Plan key) advertises only the models that
+have a usable bucket in `billing/balance`. Accounts with no active gift bucket
+advertise no models, so the gateway never routes `glm-5.4` traffic to them and
+the executor's `no usable ZCode gift bucket` refusal cannot be triggered by a
+stale catalogue. `GLM-5.4` is included in the local metadata table for start-plan
+buckets.
+
 Start Plan requests now mirror magpie's ZCode 4.x alignment: `X-Title: Z Code@electron`
 and a stable `x-query-id` derived from the session and user-turn count. These
 headers are part of the fingerprint the gateway checks on the gift plane.
@@ -571,6 +586,6 @@ A diagnostic endpoint `GET .../claim/diagnose?auth=<file>` returns the raw
 
 Also aligned with zcode-switch: `billing/preview` and `billing/claim` no longer
 reject a JWT locally on `exp`; the server decides token validity. The default
-`app_version` is 3.16.3 (matching the installed ZCode client); set the
-`app_version` plugin config if your client differs, because zcode-switch reads
-the installed version from the OS registry and sends it on every billing call.
+`app_version` is 4.2.0. ZCode gates Start Plan requests by the version asked
+as: an older version is answered with HTTP 200 `{"code":0,"msg":"","logid":"..."}`
+and no frames. Set `app_version` only when ZCode has moved past this version.

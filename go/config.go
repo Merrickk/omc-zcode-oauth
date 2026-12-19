@@ -27,7 +27,7 @@ var configMu sync.RWMutex
 var currentConfig = defaults()
 
 func defaults() config {
-	return config{Mode: "own", MaxConcurrency: 3, AppVersion: "3.11.2", TeamLanguage: "en", Site: "zai", AutoClaim: true, AutoClaimIntervalMinutes: 10}
+	return config{Mode: "own", MaxConcurrency: 3, AppVersion: "4.2.0", TeamLanguage: "en", Site: "zai", AutoClaim: true, AutoClaimIntervalMinutes: 10}
 }
 func getConfig() config { configMu.RLock(); defer configMu.RUnlock(); return currentConfig }
 func configure(raw []byte) error {
