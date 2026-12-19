@@ -561,7 +561,7 @@ func TestGiftRequestWrapperAndPaidRoute(t *testing.T) {
 	if !plan.Gift || plan.HTTP.URL != zcodeRoot+"/api/v1/zcode-plan/anthropic/v1/messages" || strings.Contains(plan.HTTP.URL, "?") {
 		t.Fatalf("bad gift route")
 	}
-	if plan.HTTP.Headers.Get("Anthropic-Beta") != "" || len(plan.HTTP.Headers) != 19 {
+	if plan.HTTP.Headers.Get("Anthropic-Beta") != "" || len(plan.HTTP.Headers) != 20 {
 		t.Fatalf("gift headers count=%d leaked_beta=%v", len(plan.HTTP.Headers), plan.HTTP.Headers.Get("Anthropic-Beta") != "")
 	}
 	var body map[string]any

@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -113,7 +114,7 @@ func giftHeaders(jwt, sid string) (http.Header, error) {
 		category = "linux"
 	}
 	return http.Header{
-		"Content-Type": {"application/json"}, "Authorization": {"Bearer " + jwt}, "Anthropic-Version": {"2023-06-01"}, "Http-Referer": {"https://zcode.z.ai"}, "User-Agent": {"ZCode/" + getConfig().AppVersion + " ai-sdk/anthropic/3.0.81"}, "X-Zcode-App-Version": {getConfig().AppVersion}, "X-Title": {"Z Code@cli"}, "X-Release-Channel": {"production"}, "X-Client-Language": {clientLanguage()}, "X-Client-Timezone": {clientTimezone()}, "X-Zcode-Agent": {"glm"}, "X-Platform": {zcodePlatform()}, "X-Os-Category": {category}, "X-Os-Version": {osRelease()}, "X-Request-Id": {requestID}, "X-Zcode-Session-Type": {"main"}, "X-Zcode-Trace-Id": {traceID}, "X-Zcode-Query-Source": {"main_turn"}, "X-Session-Id": {sid},
+		"Content-Type": {"application/json"}, "Authorization": {"Bearer " + jwt}, "Anthropic-Version": {"2023-06-01"}, "Http-Referer": {"https://zcode.z.ai"}, "User-Agent": {"ZCode/" + getConfig().AppVersion + " ai-sdk/anthropic/3.0.81"}, "X-Zcode-App-Version": {getConfig().AppVersion}, "X-Title": {"Z Code@electron"}, "X-Release-Channel": {"production"}, "X-Client-Language": {clientLanguage()}, "X-Client-Timezone": {clientTimezone()}, "X-Zcode-Agent": {"glm"}, "X-Platform": {zcodePlatform()}, "X-Os-Category": {category}, "X-Os-Version": {osRelease()}, "X-Request-Id": {requestID}, "X-Zcode-Session-Type": {"main"}, "X-Zcode-Trace-Id": {traceID}, "X-Zcode-Query-Source": {"main_turn"}, "X-Session-Id": {sid},
 	}, nil
 }
 func asMap(v any) map[string]any {
@@ -203,6 +204,46 @@ func restoreSearchName(raw []byte) []byte {
 	}
 	return out
 }
+
+// giftQueryID mirrors ZCode 3.17.2's createModelRequestAttributionHeaders:
+// a stable per-turn query id derived from the session and the number of user
+// text turns. The gateway expects x-query-id on Start Plan requests.
+func giftQueryID(raw []byte, sid string) string {
+	var body struct {
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return ""
+	}
+	turns := 0
+	for _, m := range body.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(m.Content, &text) == nil && strings.TrimSpace(text) != "" {
+			turns++
+			continue
+		}
+		var blocks []map[string]any
+		if json.Unmarshal(m.Content, &blocks) == nil {
+			for _, b := range blocks {
+				if b != nil && b["type"] != "tool_result" {
+					turns++
+					break
+				}
+			}
+		}
+	}
+	if turns == 0 {
+		return ""
+	}
+	return stableUUID("zcode-query\x00" + sid + "\x00" + strconv.Itoa(turns))
+}
+
 func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte, bool, error) {
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil {

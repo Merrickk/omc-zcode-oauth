@@ -464,6 +464,19 @@ the executor's `no usable ZCode gift bucket` refusal cannot be triggered by a
 stale catalogue. `GLM-5.4` is included in the local metadata table for start-plan
 buckets.
 
+Start Plan requests now mirror magpie's ZCode 4.x alignment: `X-Title: Z Code@electron`
+and a stable `x-query-id` derived from the session and user-turn count. These
+headers are part of the fingerprint the gateway checks on the gift plane.
+
+
+
+A gift-only credential (empty Coding Plan key) advertises only the models that
+have a usable bucket in `billing/balance`. Accounts with no active gift bucket
+advertise no models, so the gateway never routes `glm-5.4` traffic to them and
+the executor's `no usable ZCode gift bucket` refusal cannot be triggered by a
+stale catalogue. `GLM-5.4` is included in the local metadata table for start-plan
+buckets.
+
 If `billing/balance` shows an active plan window but its bucket has not appeared
 yet, the executor still attempts the gift Messages endpoint; the vendor's 401/429
 is the authoritative refusal. Accounts with no active plan window are rejected

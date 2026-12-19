@@ -192,6 +192,9 @@ func prepareRequest(req pluginapi.ExecutorRequest, sender httpSender) (requestPl
 		if err != nil {
 			return plan, pluginabi.NewError("random_error", "cannot create request ID", 500)
 		}
+		if q := giftQueryID(body, sid); q != "" {
+			headers.Set("x-query-id", q)
+		}
 		profile = &pluginapi.HTTPWireProfile{DisableAutoCompression: true}
 	} else {
 		if c.Key == "" {
