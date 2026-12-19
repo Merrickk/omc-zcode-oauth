@@ -29,6 +29,7 @@ var prompt struct {
 		PlatformLabel  string `json:"platformLabel"`
 		OSVersionLabel string `json:"osVersionLabel"`
 		PoweredByLine  string `json:"poweredByLine"`
+		UntrustedNote  string `json:"untrustedNote"`
 	} `json:"environment"`
 	Context struct {
 		Intro              string `json:"intro"`
@@ -37,13 +38,17 @@ var prompt struct {
 		CurrentDateLine    string `json:"currentDateLine"`
 	} `json:"context"`
 	// ZCode 4.x Start Plan prompt fields.
-	DynamicBehavior string `json:"dynamicBehavior"`
-	DesktopContext  string `json:"desktopContext"`
-	PoweredBy       string `json:"poweredBy"`
+	DynamicBehavior   string `json:"dynamicBehavior"`
+	SessionGuidance   string `json:"sessionGuidance"`
+	ContextManagement string `json:"contextManagement"`
+	FinishingWork     string `json:"finishingWork"`
+	MemoryNotes       string `json:"memoryNotes"`
+	DesktopContext    string `json:"desktopContext"`
+	PoweredBy         string `json:"poweredBy"`
 }
 
 func init() {
-	if err := json.Unmarshal(promptJSON, &prompt); err != nil || len(prompt.StableSections) != 2 || strings.TrimSpace(prompt.DynamicBehavior) == "" || strings.TrimSpace(prompt.DesktopContext) == "" || strings.TrimSpace(prompt.PoweredBy) == "" {
+	if err := json.Unmarshal(promptJSON, &prompt); err != nil || len(prompt.StableSections) < 1 || strings.TrimSpace(prompt.DynamicBehavior) == "" || strings.TrimSpace(prompt.DesktopContext) == "" || strings.TrimSpace(prompt.PoweredBy) == "" {
 		panic("invalid embedded ZCode prompt")
 	}
 }
@@ -284,7 +289,9 @@ func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte
 				}
 			}
 		}
-		dynamic := append([]string{prompt.DynamicBehavior}, own...)
+		dynamic := []string{prompt.DynamicBehavior}
+		dynamic = append(dynamic, own...)
+		dynamic = append(dynamic, prompt.ContextManagement, prompt.FinishingWork, prompt.MemoryNotes)
 		body["system"] = []any{cachedText(prompt.CliPrefix), cachedText(strings.Join(prompt.StableSections, "\n\n")), cachedText("\n\n" + strings.Join(dynamic, "\n\n"))}
 		e := prompt.Environment
 		osname := runtime.GOOS
@@ -295,7 +302,7 @@ func prepareBody(raw []byte, c credential, model, sid string, gift bool) ([]byte
 		if arch == "amd64" {
 			arch = "x64"
 		}
-		env := strings.Join([]string{e.Heading, e.InvokedLine, "- " + e.PlatformLabel + ": " + osname, "- " + e.OSVersionLabel + ": " + osname + " " + osRelease() + " " + arch}, "\n")
+		env := strings.Join([]string{e.Heading, e.InvokedLine, "- " + e.PlatformLabel + ": " + osname, "- " + e.OSVersionLabel + ": " + osname + " " + osRelease() + " " + arch, e.UntrustedNote}, "\n")
 		provider := "account:zai-start-plan"
 		if c.Site == "bigmodel" {
 			provider = "account:bigmodel-start-plan"

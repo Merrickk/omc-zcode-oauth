@@ -50,7 +50,7 @@ func osStatMode(path string) (os.FileMode, error) {
 }
 
 func TestEmbeddedPromptHashes(t *testing.T) {
-	cases := map[string]struct{ text, want string }{"cli": {prompt.CliPrefix, "46dd360a22c87a92"}, "stable0": {prompt.StableSections[0], "3f21ff9a88a03a76"}, "stable1": {prompt.StableSections[1], "39a1e86c93452c01"}, "before": {prompt.BeforeEnvironment, "bbdc66b399d297ff"}, "after": {prompt.AfterEnvironment, "1732b7f098a925d7"}}
+	cases := map[string]struct{ text, want string }{"cli": {prompt.CliPrefix, "7779642ea44a4696"}, "stable0": {prompt.StableSections[0], "aac4ba4cc7b555b3"}, "before": {prompt.BeforeEnvironment, "bbdc66b399d297ff"}, "after": {prompt.AfterEnvironment, "1732b7f098a925d7"}}
 	for name, c := range cases {
 		sum := sha256.Sum256([]byte(c.text))
 		if got := hex.EncodeToString(sum[:8]); got != c.want {
@@ -619,8 +619,8 @@ func TestErrorClassification(t *testing.T) {
 		{"balance", 200, `{"code":1113}`, "quota_exhausted", 429, false, false, true},
 		{"quota", 200, `{"error":{"code":1005}}`, "quota_exhausted", 429, false, false, true},
 		{"generic 429", 429, `{}`, "quota_exhausted", 429, false, false, true},
-		{"risk", 405, `{"code":3012}`, "force_cooldown", 403, false, true, false},
-		{"unusual", 403, `{"message":"unusual activity"}`, "force_cooldown", 403, false, true, false},
+		{"risk", 405, `{"code":3012}`, "risk_control", 429, false, true, false},
+		{"unusual", 403, `{"message":"unusual activity"}`, "risk_control", 429, false, true, false},
 		{"WAF", 403, `<html>errors.aliyun.com</html>`, "request_scoped", 400, false, false, false},
 		{"5xx", 503, `{}`, "upstream_error", 503, false, false, false},
 	}

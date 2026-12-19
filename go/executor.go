@@ -87,11 +87,14 @@ func blockedAccount(c credential, id string) (bool, error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return false, errors.New("risk marker directory unavailable")
 	}
-	_, err := os.Stat(filepath.Join(dir, ".zcode-risk-"+key+".blocked"))
-	if err == nil {
-		return true, nil
-	}
-	if !os.IsNotExist(err) {
+	marker := filepath.Join(dir, ".zcode-risk-"+key+".blocked")
+	if info, err := os.Stat(marker); err == nil {
+		if time.Since(info.ModTime()) < 15*time.Minute {
+			return true, nil
+		}
+		_ = os.Remove(marker)
+		return false, nil
+	} else if !os.IsNotExist(err) {
 		return false, errors.New("cannot check risk marker")
 	}
 	return false, nil
@@ -271,8 +274,8 @@ func classify(status int, headers http.Header, body []byte) disposition {
 	if strings.Contains(lower, "errors.aliyun.com") {
 		return disposition{Code: "request_scoped", Status: 400, Message: fmt.Sprintf("Aliyun WAF blocked the network/IP (upstream HTTP %d)", status)}
 	}
-	if (status == 405 && code == "3012") || strings.Contains(lower, "unusual activity") {
-		return disposition{Code: "force_cooldown", Status: 403, Message: "ZCode account blocked by risk control (3012); contact ZCode support", Risk: true}
+	if (status == 405 && code == "3012") || strings.Contains(lower, "unusual activity") || (status == 403 && strings.Contains(lower, "3012")) {
+		return disposition{Code: "risk_control", Status: 429, Message: "ZCode risk control (3012); retry after the cooldown", RetryAfter: 900, Risk: true}
 	}
 	hint := retryAfterHint(headers)
 	if code == "3008" || code == "3009" {
