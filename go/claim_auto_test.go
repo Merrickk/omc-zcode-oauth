@@ -371,3 +371,24 @@ func TestGiftOnlyModelsIncludeGLM54Bucket(t *testing.T) {
 		t.Fatalf("GLM-5.4 metadata missing: %+v", response.Models[0])
 	}
 }
+
+func TestGiftRequestAttemptsUpstreamWhenBucketLagsActivePlan(t *testing.T) {
+	setAuthDir(t.TempDir())
+	now := time.Now().Unix()
+	var calls []string
+	sender := &fakeSender{reply: func(r pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		calls = append(calls, r.URL)
+		if strings.Contains(r.URL, "billing/balance") {
+			return jsonReply(`{"server_time":` + fmt.Sprint(now) + `,"plans":[{"plan_id":"p1","user_plan_id":"u1","name":"Gift","status":"active","starts_at":` + fmt.Sprint(now-60) + `,"ends_at":` + fmt.Sprint(now+3600) + `}],"balances":[]}`), nil
+		}
+		return pluginapi.HTTPResponse{StatusCode: 200, Body: []byte(`{"content":[{"type":"text","text":"ok"}]}`)}, nil
+	}}
+	c := credential{Site: "zai", JWT: "jwt", Device: "device", UID: "lagging-bucket"}
+	_, err := execute(pluginapi.ExecutorRequest{AuthID: "lagging-bucket", Model: "glm-5.4", StorageJSON: storage(c), Payload: []byte(`{"model":"glm-5.4","messages":[]}`)}, sender)
+	if err != nil {
+		t.Fatalf("lagging bucket should attempt upstream: %v", err)
+	}
+	if len(calls) != 2 || !strings.Contains(calls[1], "/api/v1/zcode-plan/anthropic/v1/messages") {
+		t.Fatalf("gift request did not reach upstream: %v", calls)
+	}
+}

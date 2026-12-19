@@ -961,11 +961,13 @@ func TestGiftModelCheckHasNoUpstreamFallback(t *testing.T) {
 	sender := &fakeSender{reply: func(r pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
 		calls = append(calls, r.URL)
 		if strings.Contains(r.URL, "billing/balance") {
-			return jsonReply(fixtureBalance(now)), nil
+			return jsonReply(`{"server_time":` + fmt.Sprint(now) + `,"plans":[],"balances":[]}`), nil
 		}
 		return pluginapi.HTTPResponse{}, fmt.Errorf("unexpected request")
 	}}
 	c := credential{Site: "zai", JWT: "jwt", Device: "device", UID: "no-fallback"}
+	// No active plan window exists for this account, so a lagging bucket must
+	// not cause a speculative upstream request.
 	_, err := execute(pluginapi.ExecutorRequest{AuthID: "no-fallback", Model: "GLM-5.2", StorageJSON: storage(c), Payload: []byte(`{"model":"GLM-5.2","messages":[]}`)}, sender)
 	if err == nil {
 		t.Fatal("unavailable gift model should fail")

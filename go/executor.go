@@ -154,7 +154,25 @@ func prepareRequest(req pluginapi.ExecutorRequest, sender httpSender) (requestPl
 			return plan, pluginabi.NewError("gift_unavailable", "could not verify ZCode gift balance: "+e.Error(), 503)
 		}
 		if !giftHasModel(b, model) {
-			return plan, pluginabi.NewError("quota_exhausted", "no usable ZCode gift bucket for requested model "+model+" (plans="+fmt.Sprint(len(b.Plans))+" balances="+fmt.Sprint(len(b.Balances))+")", 429)
+			// The vendor's billing/balance can lag a freshly claimed plan, and a
+			// completed claim may be omitted from billing/preview. It is still
+			// valid to attempt the gift endpoint with the account's JWT: 401/429
+			// from that endpoint is the authoritative refusal. Only skip the
+			// request when the account has no active plan at all.
+			if len(b.Plans) == 0 {
+				return plan, pluginabi.NewError("quota_exhausted", "no usable ZCode gift bucket for requested model "+model+" (no active plan)", 429)
+			}
+			hasActive := false
+			for _, pl := range b.Plans {
+				if livePlan(pl, b.now()) {
+					hasActive = true
+					break
+				}
+			}
+			if !hasActive {
+				return plan, pluginabi.NewError("quota_exhausted", "no usable ZCode gift bucket for requested model "+model+" (no active plan window)", 429)
+			}
+			hostLog("warn", "gift bucket not yet visible; attempting upstream anyway", map[string]any{"model": model, "auth": req.AuthID})
 		}
 	}
 	sid := sessionID(req.Headers.Get("x-session-id"), c.Device)
